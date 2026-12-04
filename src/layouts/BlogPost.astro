@@ -5,10 +5,12 @@ import BaseHead from '../components/BaseHead.astro';
 import Footer from '../components/Footer.astro';
 import FormattedDate from '../components/FormattedDate.astro';
 import Header from '../components/Header.astro';
+import { getSeries } from '../data/series';
 
 type Props = CollectionEntry<'blog'>['data'];
 
-const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
+const { title, description, pubDate, updatedDate, heroImage, series } = Astro.props;
+const seriesInfo = getSeries(series);
 ---
 
 <html lang="zh-CN">
@@ -52,6 +54,21 @@ const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
 			.last-updated-on {
 				font-style: italic;
 			}
+			.series-footer {
+				margin: 3rem 0 0;
+				padding-top: 1.5rem;
+				border-top: 1px solid #e5e5e5;
+				font-size: 0.9rem;
+				color: rgb(var(--gray));
+				text-align: center;
+			}
+			.series-footer a {
+				color: #2a6df4;
+				text-decoration: none;
+			}
+			.series-footer a:hover {
+				text-decoration: underline;
+			}
 		</style>
 	</head>
 
@@ -76,6 +93,14 @@ const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
 						<hr />
 					</div>
 					<slot />
+					{
+						seriesInfo && (
+							<p class="series-footer">
+								本文属于{' '}
+								<a href={`/series/${seriesInfo.slug}/`}>《{seriesInfo.title}》</a> 系列
+							</p>
+						)
+					}
 				</div>
 			</article>
 		</main>
