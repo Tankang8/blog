@@ -36,23 +36,23 @@ const seriesList = SERIES.map((series) => ({
 			}
 			.card {
 				padding: 1.25rem;
-				border: 1px solid #e5e5e5;
+				border: 1px solid var(--border);
 				border-radius: 8px;
-				background: #fff;
+				background: var(--surface);
 				transition:
 					border-color 0.2s ease,
 					transform 0.2s ease,
 					box-shadow 0.2s ease;
 			}
 			.card:hover {
-				border-color: #2a6df4;
+				border-color: var(--accent);
 				transform: translateY(-2px);
 				box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 			}
 			.card a {
 				display: block;
 				text-decoration: none;
-				color: #222;
+				color: rgb(var(--gray-dark));
 			}
 			.card-title {
 				margin: 0;
