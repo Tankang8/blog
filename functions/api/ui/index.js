@@ -142,6 +142,8 @@ export async function onRequestPost(context) {
 						Accept: 'application/vnd.github+json',
 						'Content-Type': 'application/json',
 						'X-GitHub-Api-Version': '2022-11-28',
+						// GitHub API 要求必须带 User-Agent； Workers 的 fetch 默认不带
+						'User-Agent': 'tankang-blog-ui',
 					},
 					body: JSON.stringify({
 						message: `feat(ui): 添加 ${title}`,
@@ -151,18 +153,7 @@ export async function onRequestPost(context) {
 				},
 			);
 			if (res.status === 422) continue;
-			if (!res.ok) {
-				const detail = await res.text().catch(() => '');
-				return json(
-					{
-						error: 'github_failed',
-						githubStatus: res.status,
-						hasToken: Boolean(env.GITHUB_TOKEN),
-						detail: detail.slice(0, 300),
-					},
-					502,
-				);
-			}
+			if (!res.ok) return json({ error: 'github_failed' }, 502);
 			uploadedName = name;
 			break;
 		}

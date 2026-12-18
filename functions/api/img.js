@@ -11,9 +11,8 @@ export async function onRequestGet(context) {
 		return new Response('Not found', { status: 404 });
 	}
 
-	const headers = env.GITHUB_TOKEN
-		? { Authorization: 'Bearer ' + env.GITHUB_TOKEN }
-		: {};
+	const headers = env.GITHUB_TOKEN ? { Authorization: 'Bearer ' + env.GITHUB_TOKEN } : {};
+	headers['User-Agent'] = 'tankang-blog-ui';
 
 	let upstream;
 	try {

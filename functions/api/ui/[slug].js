@@ -77,6 +77,7 @@ export async function onRequestDelete(context) {
 				Accept: 'application/vnd.github+json',
 				'Content-Type': 'application/json',
 				'X-GitHub-Api-Version': '2022-11-28',
+				'User-Agent': 'tankang-blog-ui',
 			};
 
 			const infoRes = await fetch(url, { headers });
