@@ -151,7 +151,18 @@ export async function onRequestPost(context) {
 				},
 			);
 			if (res.status === 422) continue;
-			if (!res.ok) return json({ error: 'github_failed' }, 502);
+			if (!res.ok) {
+				const detail = await res.text().catch(() => '');
+				return json(
+					{
+						error: 'github_failed',
+						githubStatus: res.status,
+						hasToken: Boolean(env.GITHUB_TOKEN),
+						detail: detail.slice(0, 300),
+					},
+					502,
+				);
+			}
 			uploadedName = name;
 			break;
 		}
