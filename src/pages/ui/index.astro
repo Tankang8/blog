@@ -492,6 +492,40 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 					</form>
 				</div>
 			</div>
+
+			<div id="tokenOverlay" class="overlay" hidden aria-hidden="true">
+				<div
+					class="modal token-modal"
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="tokenModalTitle">
+					<div class="modal-header">
+						<h2 id="tokenModalTitle">管理员口令</h2>
+						<button
+							id="tokenModalClose"
+							class="close-btn"
+							type="button"
+							aria-label="关闭">×</button
+						>
+					</div>
+					<div class="field">
+						<label for="tokenModalInput">口令</label>
+						<input
+							id="tokenModalInput"
+							type="password"
+							placeholder="输入管理员口令"
+							autocomplete="off" />
+						<p class="field-hint">用于添加和删除组件，只保存在本浏览器</p>
+						<span id="tokenModalError" class="error" hidden></span>
+					</div>
+					<div class="actions">
+						<button id="tokenModalCancel" class="btn btn-secondary" type="button">
+							取消
+						</button>
+						<button id="tokenModalSave" class="btn btn-primary" type="button">确定</button>
+					</div>
+				</div>
+			</div>
 		</div>
 
 		<Footer />
@@ -536,6 +570,14 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 			const thumb = document.getElementById('thumb') as HTMLImageElement;
 			const removeThumb = document.getElementById('removeThumb')!;
 			const toast = document.getElementById('toast')!;
+			const tokenOverlay = document.getElementById('tokenOverlay')!;
+			const tokenModalClose = document.getElementById('tokenModalClose')!;
+			const tokenModalCancel = document.getElementById('tokenModalCancel')!;
+			const tokenModalSave = document.getElementById('tokenModalSave')!;
+			const tokenModalInput = document.getElementById(
+				'tokenModalInput',
+			) as HTMLInputElement;
+			const tokenModalError = document.getElementById('tokenModalError')!;
 
 			type UiItem = {
 				slug: string;
@@ -662,19 +704,36 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 				const title = btn.dataset.title || '';
 				if (!slug) return;
 
-				const token = getAdminToken();
+				let token = getAdminToken();
 				if (!token) {
-					showToast('请先填写管理员口令');
-					return;
+					token = (await askAdminToken()) || '';
+					if (!token) return;
 				}
 				if (!confirm(`确定删除「${title}」吗？删除后无法恢复。`)) return;
 
+				const url = '/api/ui/' + encodeURIComponent(slug);
 				try {
-					const res = await fetch('/api/ui/' + encodeURIComponent(slug), {
+					let res = await fetch(url, {
 						method: 'DELETE',
 						headers: { 'X-Admin-Token': token },
 					});
-					if (!res.ok) throw new Error('bad status');
+
+					// 口令错误：清掉旧口令，重新输入后重试一次
+					if (res.status === 401) {
+						localStorage.removeItem(TOKEN_KEY);
+						showToast('管理员口令不正确');
+						token = (await askAdminToken()) || '';
+						if (!token) return;
+						res = await fetch(url, {
+							method: 'DELETE',
+							headers: { 'X-Admin-Token': token },
+						});
+					}
+
+					if (!res.ok) {
+						showToast('删除失败，请稍后重试');
+						return;
+					}
 					showToast('已删除');
 					await loadList();
 				} catch (_) {
@@ -815,6 +874,61 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 			// Esc 关闭
 			document.addEventListener('keydown', (event) => {
 				if (event.key === 'Escape' && !overlay.hidden) closeModal();
+			});
+
+			// ---------- 口令弹窗（删除时缺口令用） ----------
+			let tokenResolver: ((value: string | null) => void) | null = null;
+
+			function closeTokenModal(value: string | null) {
+				if (tokenOverlay.hidden) return;
+				tokenOverlay.hidden = true;
+				tokenOverlay.setAttribute('aria-hidden', 'true');
+				// 另一个弹窗还开着时不要提前解锁滚动
+				if (overlay.hidden) document.body.style.overflow = '';
+				tokenModalError.hidden = true;
+				tokenModalError.textContent = '';
+				const resolve = tokenResolver;
+				tokenResolver = null;
+				if (resolve) resolve(value);
+			}
+
+			function askAdminToken(): Promise<string | null> {
+				return new Promise((resolve) => {
+					tokenResolver = resolve;
+					tokenModalInput.value = getAdminToken();
+					tokenModalError.hidden = true;
+					tokenModalError.textContent = '';
+					tokenOverlay.hidden = false;
+					tokenOverlay.setAttribute('aria-hidden', 'false');
+					document.body.style.overflow = 'hidden';
+					tokenModalInput.focus();
+				});
+			}
+
+			tokenModalSave.addEventListener('click', () => {
+				const value = tokenModalInput.value.trim();
+				if (!value) {
+					tokenModalError.textContent = '请填写管理员口令';
+					tokenModalError.hidden = false;
+					tokenModalInput.focus();
+					return;
+				}
+				localStorage.setItem(TOKEN_KEY, value);
+				closeTokenModal(value);
+			});
+
+			tokenModalClose.addEventListener('click', () => closeTokenModal(null));
+			tokenModalCancel.addEventListener('click', () => closeTokenModal(null));
+			tokenModalInput.addEventListener('keydown', (event) => {
+				if (event.key === 'Enter') tokenModalSave.click();
+			});
+
+			tokenOverlay.addEventListener('click', (event) => {
+				if (event.target === tokenOverlay) closeTokenModal(null);
+			});
+
+			document.addEventListener('keydown', (event) => {
+				if (event.key === 'Escape' && !tokenOverlay.hidden) closeTokenModal(null);
 			});
 
 			// 口令输入后保存；清除时移除
@@ -1000,6 +1114,7 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 					});
 
 					if (res.status === 401) {
+						localStorage.removeItem(TOKEN_KEY);
 						errorMsg.textContent = '管理员口令不正确';
 						errorMsg.hidden = false;
 						return;
