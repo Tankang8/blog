@@ -180,6 +180,78 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 				opacity: 0.9;
 			}
 
+			/* ---------- 详情骨架屏（仅直达详情时请求接口用） ---------- */
+			.ui-root .sk {
+				background: rgb(var(--gray-light));
+				border-radius: 6px;
+				animation: sk-pulse 1.3s ease-in-out infinite;
+			}
+			@keyframes sk-pulse {
+				0%,
+				100% {
+					opacity: 0.45;
+				}
+				50% {
+					opacity: 0.85;
+				}
+			}
+			.ui-root .sk-back {
+				width: 110px;
+				height: 16px;
+				margin-bottom: 1rem;
+			}
+			.ui-root .sk-title {
+				padding: 1em 0;
+				margin-bottom: 1em;
+				text-align: center;
+			}
+			.ui-root .sk-date {
+				width: 120px;
+				height: 14px;
+				margin: 0 auto 0.9rem;
+			}
+			.ui-root .sk-heading {
+				width: 220px;
+				height: 34px;
+				margin: 0 auto 0.9rem;
+			}
+			.ui-root .sk-hr {
+				width: 100%;
+				height: 1px;
+				margin: 0.9rem 0 0;
+				border-radius: 0;
+				animation: none;
+				opacity: 0.8;
+			}
+			.ui-root .sk-cover {
+				width: 100%;
+				max-width: 720px;
+				aspect-ratio: 16 / 9;
+				margin: 0 auto 1.5rem;
+				border-radius: 8px;
+			}
+			.ui-root .sk-desc {
+				width: 70%;
+				max-width: 560px;
+				height: 16px;
+				margin: 0 auto 0.7rem;
+			}
+			.ui-root .sk-desc.short {
+				width: 45%;
+			}
+			.ui-root #detailArticle.reveal-in {
+				animation: detail-in 0.32s ease both;
+			}
+			@keyframes detail-in {
+				from {
+					opacity: 0;
+					transform: translateY(8px);
+				}
+				to {
+					opacity: 1;
+					transform: translateY(0);
+				}
+			}
 			/* ---------- 按钮 ---------- */
 			.ui-root .btn {
 				font-family: inherit;
@@ -397,6 +469,18 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 			</main>
 
 			<main id="detailView" class="ui-page" hidden>
+				<div id="detailSkeleton" hidden aria-hidden="true">
+					<div class="sk sk-back"></div>
+					<div class="sk-title">
+						<div class="sk sk-date"></div>
+						<div class="sk sk-heading"></div>
+						<div class="sk sk-hr"></div>
+					</div>
+					<div class="sk sk-cover"></div>
+					<div class="sk sk-desc"></div>
+					<div class="sk sk-desc short"></div>
+				</div>
+
 				<article id="detailArticle" hidden>
 					<div class="back-link"><a href="/ui/">← 返回 UI 组件</a></div>
 					<div class="detail-title">
@@ -551,6 +635,7 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 			const detailSourceLink = document.getElementById(
 				'detailSourceLink',
 			) as HTMLAnchorElement;
+			const skeleton = document.getElementById('detailSkeleton')!;
 
 			const overlay = document.getElementById('overlay')!;
 			const openBtn = document.getElementById('openDialog')!;
@@ -587,6 +672,11 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 				sourceUrl: string | null;
 				cover: string | null;
 			};
+
+			// 列表接口已返回详情所需的全部字段，用 slug 做内存缓存，详情切换不再请求接口
+			const itemsBySlug = new Map<string, UiItem>();
+			let currentView: 'list' | 'detail' = 'list';
+			let listScrollY = 0;
 
 			function getAdminToken(): string {
 				return localStorage.getItem(TOKEN_KEY) || '';
@@ -679,6 +769,10 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 					const data = await res.json();
 					const items: UiItem[] = Array.isArray(data.items) ? data.items : [];
 
+					// 列表字段与详情接口完全一致，缓存起来供同页切换直接渲染
+					itemsBySlug.clear();
+					for (const item of items) itemsBySlug.set(item.slug, item);
+
 					cardList.innerHTML = '';
 					if (items.length === 0) {
 						listStatus.textContent = '还没有收集组件。';
@@ -741,8 +835,31 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 				}
 			});
 
+			// 点卡片：同页切换（修饰键/新标签页交给浏览器原生处理）
+			cardList.addEventListener('click', (event) => {
+				const link = (event.target as HTMLElement).closest(
+					'.card a',
+				) as HTMLAnchorElement | null;
+				if (!link) return;
+				if (
+					event.metaKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					event.altKey ||
+					event.button !== 0
+				)
+					return;
+				event.preventDefault();
+				const match = (link.getAttribute('href') || '').match(
+					/^\/ui\/([^/]+)\/?$/,
+				);
+				if (match) goDetail(decodeURIComponent(match[1]));
+			});
+
 			// ---------- 详情视图 ----------
 			function renderNotFound() {
+				skeleton.hidden = true;
+				skeleton.style.opacity = '';
 				detailArticle.hidden = true;
 				detailStatus.innerHTML = '';
 				const p = document.createElement('p');
@@ -777,12 +894,65 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 				} else {
 					detailSource.hidden = true;
 				}
-
-				detailStatus.hidden = true;
-				detailArticle.hidden = false;
 			}
 
+			// 列表 → 详情：直接用列表缓存渲染，不请求接口、不整页刷新
+			function goDetail(slug: string, opts?: { push?: boolean }) {
+				const item = itemsBySlug.get(slug);
+				if (!item || currentView === 'detail') return;
+				if (currentView === 'list') listScrollY = window.scrollY;
+				const push = opts?.push !== false;
+
+				const update = () => {
+					listView.hidden = true;
+					detailView.hidden = false;
+					skeleton.hidden = true;
+					detailStatus.hidden = true;
+					detailArticle.hidden = false;
+					detailArticle.classList.remove('reveal-in');
+					fillDetail(item);
+					window.scrollTo(0, 0);
+					currentView = 'detail';
+				};
+
+				update();
+				if (push) {
+					history.pushState(
+						{ view: 'detail', fromList: true },
+						'',
+						'/ui/' + encodeURIComponent(slug) + '/',
+					);
+				}
+			}
+
+			// 详情 → 列表：恢复列表滚动位置
+			function goList(opts?: { push?: boolean }) {
+				if (currentView === 'list') return;
+				const push = opts?.push !== false;
+
+				const update = () => {
+					detailView.hidden = true;
+					listView.hidden = false;
+					document.title = SITE_TITLE;
+					window.scrollTo(0, listScrollY);
+					currentView = 'list';
+				};
+
+				update();
+				if (push) {
+					history.pushState({ view: 'list' }, '', '/ui/');
+				}
+			}
+
+			// 直达详情（刷新/新标签页）：没有列表缓存，才请求接口并显示骨架屏
 			async function loadDetail(slug: string) {
+				currentView = 'detail';
+				listView.hidden = true;
+				detailView.hidden = false;
+				detailArticle.hidden = true;
+				detailStatus.hidden = true;
+				skeleton.hidden = false;
+
 				try {
 					const res = await fetch('/api/ui/' + encodeURIComponent(slug));
 					if (res.status === 404) {
@@ -795,12 +965,36 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 						renderNotFound();
 						return;
 					}
+
+					skeleton.hidden = true;
 					fillDetail(data.item);
+					detailArticle.hidden = false;
+					detailArticle.classList.remove('reveal-in');
+					void detailArticle.offsetWidth;
+					detailArticle.classList.add('reveal-in');
 				} catch (_) {
+					skeleton.hidden = true;
 					detailStatus.textContent = '加载失败，请刷新重试';
 					detailStatus.hidden = false;
 				}
 			}
+
+			const backLink = document.querySelector(
+				'#detailArticle .back-link a',
+			) as HTMLAnchorElement;
+			backLink.addEventListener('click', (event) => {
+				if (
+					event.metaKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					event.altKey ||
+					event.button !== 0
+				)
+					return;
+				event.preventDefault();
+				if (history.state && history.state.fromList) history.back();
+				else goList();
+			});
 
 			// ---------- 弹窗：字段校验 ----------
 			function setError(key: string, msg: string) {
@@ -1154,14 +1348,33 @@ import { SITE_DESCRIPTION, SITE_TITLE } from '../../consts';
 			dateInput.value = today;
 			dateInput.defaultValue = today;
 
+			// 浏览器前进/后退：与卡片/返回链接走同一套同页切换
+			window.addEventListener('popstate', () => {
+				if (!/^\/ui(\/|$)/.test(location.pathname)) return;
+				const match = location.pathname.match(/^\/ui\/([^/]+)\/?$/);
+				if (match) {
+					const slug = decodeURIComponent(match[1]);
+					if (currentView === 'detail') return;
+					if (itemsBySlug.has(slug)) goDetail(slug, { push: false });
+					else loadDetail(slug);
+				} else {
+					goList({ push: false });
+				}
+			});
+
 			const detailMatch = location.pathname.match(/^\/ui\/([^/]+)\/?$/);
 			if (detailMatch) {
-				listView.hidden = true;
-				detailView.hidden = false;
+				history.replaceState(
+					{ view: 'detail', fromList: false },
+					'',
+					location.pathname,
+				);
 				loadDetail(decodeURIComponent(detailMatch[1]));
+				loadList(); // 后台预热列表缓存，让从直达详情返回列表也能即时切换
 			} else {
 				detailView.hidden = true;
 				listView.hidden = false;
+				history.replaceState({ view: 'list' }, '', location.pathname);
 				loadList();
 			}
 		</script>
